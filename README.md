@@ -154,6 +154,34 @@ cache reconstruction. Import permissions remain the project's choice.
 
 The names come from the lockfile, so they are known at evaluation time.
 
+### Build browser assets and Java resources
+
+Select an entry point and any accompanying files in the project.
+
+```nix
+browserProducts.site = {
+  entrypoint = "src/main.ts";
+  assets = [ "index.html" "site.css" ];
+  webjar = {
+    artifactId = "my-site";
+    version = "1.0.0";
+  };
+};
+```
+
+`packages."browser:site"` contains `main.js` from `deno bundle --platform=browser`
+and the declared assets at their project-relative paths. The builder supports
+Deno 2.9.8 and stages its hash-pinned esbuild 0.25.5 helper before bundling.
+Project dependency resolution uses the frozen Deno lock and the existing
+purified cache. The entry point can reference local modules and browser-compatible
+locked dependencies.
+
+`projections.browser.site.web.documentRoot` is a static server root, and
+`projections.browser.site.java-resources.classPath` exposes the same files on a
+Java classpath. With `webjar`, the Maven and Ivy projections publish a WebJar.
+Use the Maven catalog for its immutable dependency version. The entries inside
+the WebJar keep the version specified in `browserProducts`.
+
 ### The lock in memory
 
 `lib.deno-purifier.readLock { src, lockFile, denoLock }` reads both

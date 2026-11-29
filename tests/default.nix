@@ -28,9 +28,39 @@ let
   # JSR that depends on an npm package, and a command-line member that
   # imports the package, a JSR package, a remote module, a remote URL that
   # redirects and a data: URL, and whose task compiles it.
+  appSource = lib.fileset.toSource {
+    root = ./fixtures/app;
+    fileset = lib.fileset.difference ./fixtures/app (
+      lib.fileset.unions [
+        ./fixtures/app/browser.html
+        ./fixtures/app/greeting/browser-next.ts
+      ]
+    );
+  };
   app = buildDenoProject {
-    src = ./fixtures/app;
+    src = appSource;
     buildTasks = [ "build" ];
+  };
+  browserApp = buildDenoProject {
+    src = ./fixtures/app;
+    browserProducts = {
+      greeting = {
+        entrypoint = "greeting/mod.ts";
+        assets = [ "browser.html" ];
+        webjar = {
+          artifactId = "fixture-greeting";
+          version = "1.0.0";
+        };
+      };
+      next = {
+        entrypoint = "greeting/browser-next.ts";
+        assets = [ "browser.html" ];
+        webjar = {
+          artifactId = "fixture-greeting";
+          version = "1.0.0";
+        };
+      };
+    };
   };
 
   # A project whose npm dependencies come from package.json, which Deno
@@ -81,7 +111,7 @@ let
   # Reads lockfiles with readLock, into the lock in memory.
   readLockFiles =
     {
-      src ? ./fixtures/app,
+      src ? appSource,
       denoLock ? ./fixtures/app/deno.lock,
       lockText,
     }:
@@ -191,7 +221,7 @@ let
 
   appEnvironment = import ../pkgs/build-deno-project/environment.nix {
     inherit pkgs lib;
-    src = ./fixtures/app;
+    src = appSource;
     keep = {
       inherit (pkgs) deno;
       denort = pkgs.deno.denort;
@@ -205,12 +235,38 @@ let
     export NIX_CALLS="$TMPDIR/nix-calls"
     mkdir -p "$HOME"
     touch "$NIX_CALLS"
-    cp -r ${./fixtures/app} "$TMPDIR/project"
+    cp -r ${appSource} "$TMPDIR/project"
     chmod -R u+w "$TMPDIR/project"
     cd "$TMPDIR/project"
   '';
 in
 {
+  browser-bundle = browserApp.packages."browser:greeting";
+  browser-projections = import ./browser-consumers.nix { inherit pkgs browserApp; };
+  browser-spec-errors = evalCheck "browser-spec-errors" (
+    let
+      reject =
+        spec:
+        !(builtins.tryEval
+          (buildDenoProject {
+            src = appSource;
+            browserProducts.invalid = spec;
+          }).packages."browser:invalid".drvPath
+        ).success;
+    in
+    reject { entrypoint = "../outside.ts"; }
+    && reject {
+      entrypoint = "greeting/mod.ts";
+      assets = [ "main.js" ];
+    }
+    && reject {
+      entrypoint = "greeting/mod.ts";
+      webjar = {
+        artifactId = "../outside";
+        version = "1";
+      };
+    }
+  ) "a malformed browser product evaluated";
   native-schema = evalCheck "native-schema" (import ./native-schema.nix {
     inherit lib;
   }) "native SDK/cache schema accepted a malformed control";
@@ -287,9 +343,8 @@ in
   # the fetches are the entries of the lock in memory, and readLock gives
   # the contract's shape.
   outputs = evalCheck "outputs" (
-    (purifier.checkLock (lib.deno-purifier.readLock { src = ./fixtures/app; })).purifier
-    == "deno-purifier"
-    && app.fetches == (lib.deno-purifier.readLock { src = ./fixtures/app; }).entries
+    (purifier.checkLock (lib.deno-purifier.readLock { src = appSource; })).purifier == "deno-purifier"
+    && app.fetches == (lib.deno-purifier.readLock { src = appSource; }).entries
     &&
       builtins.attrNames app.packages == [
         "@fixture/greeting"
@@ -442,7 +497,7 @@ in
   conformance-missing =
     let
       missing = buildDenoProject {
-        src = ./fixtures/app;
+        src = appSource;
         lockFile = inlineFixture "deno-purifier.lock.json" (
           appLockWith (l: l // { jsrFiles = removeAttrs l.jsrFiles [ pathMod ]; })
         );
@@ -516,7 +571,7 @@ in
         nativeBuildInputs = [ external.packages.hello ];
       }
       ''
-        diff -r --exclude=deno-purifier.lock.json ${./fixtures/app} ${./static/app-external}
+        diff -r --exclude=deno-purifier.lock.json ${appSource} ${./static/app-external}
         diff -r --exclude=deno-purifier.lock.json ${./fixtures/update} ${./static/update-external}
         test ! -e ${./static/app-external}/deno-purifier.lock.json
         test ! -e ${./static/update-external}/deno-purifier.lock.json

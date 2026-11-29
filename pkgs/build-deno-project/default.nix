@@ -76,6 +76,8 @@
   # The tasks that build the project, run in order at the root before the
   # packages, the release and the tests are taken.
   buildTasks ? [ ],
+  # Named browser bundles, built from owned JS/TS entry points.
+  browserProducts ? { },
   # Arguments of `deno test`, such as permission flags.
   testArgs ? [ ],
   # Arguments of `deno install`, such as `--allow-scripts` for npm packages
@@ -362,13 +364,37 @@ let
     package = mkPackage;
     task = mkTask;
   };
+  browser = import ./browser-products.nix {
+    inherit
+      lib
+      stdenv
+      runCommand
+      python3
+      purifier
+      common
+      buildCommands
+      browserProducts
+      denoPackage
+      fetchurl
+      ;
+  };
+  browserPackages = lib.mapAttrs' (
+    name: product: lib.nameValuePair "browser:${name}" product
+  ) browser;
 in
 assert
   native != null
   || toString denoPackage == toString deno
   || throw "selected Deno SDK needs a lock captured with that SDK";
+assert
+  builtins.intersectAttrs browserPackages lock.outputs == { }
+  || throw "deno-purifier: a browser product conflicts with a locked output.";
 {
-  packages = builtins.mapAttrs (_: output: build.${output.kind} output) lock.outputs;
+  packages =
+    builtins.mapAttrs (_: output: build.${output.kind} output) lock.outputs // browserPackages;
   inherit tests release;
   fetches = lock.entries;
+}
+// lib.optionalAttrs (browserProducts != { }) {
+  projections.browser = lib.mapAttrs (_: product: product.projections) browser;
 }
