@@ -53,6 +53,17 @@ let
     publishArgs = [ "--no-check" ];
   };
 
+  # Keep inline lock data readable without materializing generated store
+  # paths during strict evaluation. Every copy must equal its original
+  # computed text byte for byte; its filename records that text's hash.
+  inlineFixture =
+    name: text:
+    let
+      path = ./static/inline + "/${builtins.hashString "sha256" text}.${name}";
+    in
+    assert builtins.readFile path == text;
+    path;
+
   # The text of a lockfile with its contentHash, as `deno-purifier lock`
   # computes it: the SHA-256 of the text with the empty value.
   seal =
@@ -76,7 +87,7 @@ let
     }:
     lib.deno-purifier.readLock {
       inherit src denoLock;
-      lockFile = builtins.toFile "deno-purifier.lock.json" lockText;
+      lockFile = inlineFixture "deno-purifier.lock.json" lockText;
     };
 
   # Evaluates readLock on a deno.lock written inline and a lockfile that
@@ -87,7 +98,7 @@ let
       text = builtins.toJSON denoLock;
     in
     readLockFiles {
-      denoLock = builtins.toFile "deno.lock" text;
+      denoLock = inlineFixture "deno.lock" text;
       lockText = seal (
         {
           version = 3;
@@ -401,7 +412,7 @@ in
   # evaluation, with the command to run.
   conformance-stale = evalCheck "conformance-stale" (
     refusesWith "deno.lock changed" (readLockFiles {
-      denoLock = builtins.toFile "deno.lock" (builtins.toJSON esbuildLock);
+      denoLock = inlineFixture "deno.lock" (builtins.toJSON esbuildLock);
       lockText = appLockText;
     })
     && refusesWith "deno.json changed" (readLockFiles {
@@ -432,7 +443,7 @@ in
     let
       missing = buildDenoProject {
         src = ./fixtures/app;
-        lockFile = builtins.toFile "deno-purifier.lock.json" (
+        lockFile = inlineFixture "deno-purifier.lock.json" (
           appLockWith (l: l // { jsrFiles = removeAttrs l.jsrFiles [ pathMod ]; })
         );
       };
@@ -487,21 +498,15 @@ in
   # outside it.
   conformance-external =
     let
-      withoutLockfile =
-        src:
-        lib.cleanSourceWith {
-          inherit src;
-          filter = path: _: baseNameOf path != "deno-purifier.lock.json";
-        };
       external = buildDenoProject {
-        src = withoutLockfile ./fixtures/app;
+        src = ./static/app-external;
         lockFile = ./fixtures/app/deno-purifier.lock.json;
       };
       # The update fixture commits a deno.lock that pins an old @std/path.
       # The build replaces it with the deno.lock outside the source, which
       # pins a newer one, and takes the purifier lockfile from outside too.
       replaced = buildDenoProject {
-        src = withoutLockfile ./fixtures/update;
+        src = ./static/update-external;
         lockFile = ./external/update/deno-purifier.lock.json;
         denoLock = ./external/update/deno.lock;
       };
@@ -511,6 +516,10 @@ in
         nativeBuildInputs = [ external.packages.hello ];
       }
       ''
+        diff -r --exclude=deno-purifier.lock.json ${./fixtures/app} ${./static/app-external}
+        diff -r --exclude=deno-purifier.lock.json ${./fixtures/update} ${./static/update-external}
+        test ! -e ${./static/app-external}/deno-purifier.lock.json
+        test ! -e ${./static/update-external}/deno-purifier.lock.json
         test ! -e ${external.packages."task:build"}/deno-purifier.lock.json
         hello 3 | grep -qx 'hello, odd 3 (a/b)'
         # The project in the source has another deno.lock.
