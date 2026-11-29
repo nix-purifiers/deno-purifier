@@ -32,6 +32,27 @@ let
     src = ./fixtures/app;
     buildTasks = [ "build" ];
   };
+  browserApp = buildDenoProject {
+    src = ./fixtures/app;
+    browserProducts = {
+      greeting = {
+        entrypoint = "greeting/mod.ts";
+        assets = [ "browser.html" ];
+        webjar = {
+          artifactId = "fixture-greeting";
+          version = "1.0.0";
+        };
+      };
+      next = {
+        entrypoint = "greeting/browser-next.ts";
+        assets = [ "browser.html" ];
+        webjar = {
+          artifactId = "fixture-greeting";
+          version = "1.0.0";
+        };
+      };
+    };
+  };
 
   # A project whose npm dependencies come from package.json, which Deno
   # installs into node_modules, with a task that compiles it.
@@ -200,6 +221,32 @@ let
   '';
 in
 {
+  browser-bundle = browserApp.packages."browser:greeting";
+  browser-projections = import ./browser-consumers.nix { inherit pkgs browserApp; };
+  browser-spec-errors = evalCheck "browser-spec-errors" (
+    let
+      reject =
+        spec:
+        !(builtins.tryEval
+          (buildDenoProject {
+            src = ./fixtures/app;
+            browserProducts.invalid = spec;
+          }).packages."browser:invalid".drvPath
+        ).success;
+    in
+    reject { entrypoint = "../outside.ts"; }
+    && reject {
+      entrypoint = "greeting/mod.ts";
+      assets = [ "main.js" ];
+    }
+    && reject {
+      entrypoint = "greeting/mod.ts";
+      webjar = {
+        artifactId = "../outside";
+        version = "1";
+      };
+    }
+  ) "a malformed browser product evaluated";
   native-schema = evalCheck "native-schema" (import ./native-schema.nix {
     inherit lib;
   }) "native SDK/cache schema accepted a malformed control";
