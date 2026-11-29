@@ -2,8 +2,7 @@
 
 deno-purifier keeps Deno's development workflow on locked,
 Nix-resolved dependencies. Use the normal build and test commands in your
-working tree; building the project itself in the Nix sandbox is an
-optional next step.
+working tree.
 
 Deno's maintainers have announced that the runtime gets one more year of
 bug-fix and security releases, after which its development ends. JSR keeps
