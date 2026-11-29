@@ -59,7 +59,7 @@ let
   inlineFixture =
     name: text:
     let
-      path = ./fixtures/inline + "/${builtins.hashString "sha256" text}.${name}";
+      path = ./static/inline + "/${builtins.hashString "sha256" text}.${name}";
     in
     assert builtins.readFile path == text;
     path;
@@ -499,14 +499,14 @@ in
   conformance-external =
     let
       external = buildDenoProject {
-        src = ./fixtures/app-external;
+        src = ./static/app-external;
         lockFile = ./fixtures/app/deno-purifier.lock.json;
       };
       # The update fixture commits a deno.lock that pins an old @std/path.
       # The build replaces it with the deno.lock outside the source, which
       # pins a newer one, and takes the purifier lockfile from outside too.
       replaced = buildDenoProject {
-        src = ./fixtures/update-external;
+        src = ./static/update-external;
         lockFile = ./external/update/deno-purifier.lock.json;
         denoLock = ./external/update/deno.lock;
       };
@@ -516,10 +516,10 @@ in
         nativeBuildInputs = [ external.packages.hello ];
       }
       ''
-        diff -r --exclude=deno-purifier.lock.json ${./fixtures/app} ${./fixtures/app-external}
-        diff -r --exclude=deno-purifier.lock.json ${./fixtures/update} ${./fixtures/update-external}
-        test ! -e ${./fixtures/app-external}/deno-purifier.lock.json
-        test ! -e ${./fixtures/update-external}/deno-purifier.lock.json
+        diff -r --exclude=deno-purifier.lock.json ${./fixtures/app} ${./static/app-external}
+        diff -r --exclude=deno-purifier.lock.json ${./fixtures/update} ${./static/update-external}
+        test ! -e ${./static/app-external}/deno-purifier.lock.json
+        test ! -e ${./static/update-external}/deno-purifier.lock.json
         test ! -e ${external.packages."task:build"}/deno-purifier.lock.json
         hello 3 | grep -qx 'hello, odd 3 (a/b)'
         # The project in the source has another deno.lock.
